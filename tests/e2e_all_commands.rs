@@ -404,9 +404,16 @@ fn test_ci_cd_all_commands_and_subcommands_end_to_end() -> Result<(), Box<dyn st
     assert!(help_text.contains("record-commit"));
     assert!(help_text.contains("wallet"));
 
-    let ver_out = h.run_cae(&["--version"]);
-    assert_success(&ver_out, "cae --version");
-    assert!(stdout(&ver_out).contains("cae 0.1.0"));
+    let expected_ver = format!("cae {}", env!("CARGO_PKG_VERSION"));
+    for flag in ["--version", "-v", "-V"] {
+        let ver_out = h.run_cae(&[flag]);
+        assert_success(&ver_out, &format!("cae {flag}"));
+        assert!(
+            stdout(&ver_out).contains(&expected_ver),
+            "expected '{expected_ver}' for `{flag}`, got: {}",
+            stdout(&ver_out)
+        );
+    }
 
     // -------------------------------------------------------------------------
     // 2. Directory Inspection: dir & status --dir
@@ -589,14 +596,18 @@ fn test_ci_cd_all_commands_and_subcommands_end_to_end() -> Result<(), Box<dyn st
     assert_eq!(raw_addr.len(), 42);
     assert!(raw_addr.starts_with("0x"));
 
-    // show command (human & json)
+    // show & status alias (human & json)
     let show_out = h.run_cae(&["wallet", "show"]);
     assert_success(&show_out, "cae wallet show");
     assert!(stdout(&show_out).contains("local-eoa"));
     assert!(stdout(&show_out).contains("base-sepolia"));
 
-    let show_json = h.run_cae(&["wallet", "show", "--json"]);
-    assert_success(&show_json, "cae wallet show --json");
+    let status_out = h.run_cae(&["wallet", "status"]);
+    assert_success(&status_out, "cae wallet status");
+    assert!(stdout(&status_out).contains(&raw_addr));
+
+    let show_json = h.run_cae(&["wallet", "status", "--json"]);
+    assert_success(&show_json, "cae wallet status --json");
     let sj_val: serde_json::Value = serde_json::from_str(&stdout(&show_json))?;
     assert_eq!(sj_val["wallet_type"], "local-eoa");
     assert_eq!(sj_val["evm_address"], raw_addr);

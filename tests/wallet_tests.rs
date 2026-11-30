@@ -129,6 +129,7 @@ fn missing_wallet_exits_with_code_3() -> TestResult {
     for args in [
         vec!["address"],
         vec!["show"],
+        vec!["status"],
         vec!["limit"],
         vec!["set-network", "base"],
         vec!["export-key", "--force"],
@@ -1425,5 +1426,69 @@ fn cdp_init_force_failed_auth_preserves_existing_backup() -> TestResult {
     assert!(!out.status.success());
     assert_eq!(fs::read_to_string(&bak_path)?, sentinel);
     assert_eq!(fs::read_to_string(sb.wallet_file())?, original_wallet);
+    Ok(())
+}
+
+#[test]
+fn wallet_status_alias_and_import_key_roundtrip() -> TestResult {
+    let sb = Sandbox::new("status_and_import");
+    let known_privkey = "0x0000000000000000000000000000000000000000000000000000000000000001";
+    let expected_addr = "0x7E5F4552091A69125d5DfCb7b8C2659029395Bdf";
+
+    // Initialize with a separate wallet first so we verify `--force` backup behavior too.
+    assert!(sb.cae(&["init", "--local"]).status.success());
+    let first_addr = stdout(&sb.cae(&["address"])).trim().to_string();
+    assert_ne!(first_addr, expected_addr);
+
+    // Import without --force fails closed.
+    let mut blocked = Command::new(env!("CARGO_BIN_EXE_cae"))
+        .args(["wallet", "import-key", "--stdin", "--json"])
+        .env("CAE_HOME", &sb.home)
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()?;
+    blocked
+        .stdin
+        .take()
+        .ok_or("missing stdin")?
+        .write_all(format!("{known_privkey}\n").as_bytes())?;
+    let blocked_out = blocked.wait_with_output()?;
+    assert!(!blocked_out.status.success());
+
+    // Import with --force backs up prior wallet and writes encrypted envelope.
+    let mut child = Command::new(env!("CARGO_BIN_EXE_cae"))
+        .args(["wallet", "import-key", "--stdin", "--force", "--json"])
+        .env("CAE_HOME", &sb.home)
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()?;
+    child
+        .stdin
+        .take()
+        .ok_or("missing stdin")?
+        .write_all(format!("{known_privkey}\n").as_bytes())?;
+    let import_out = child.wait_with_output()?;
+    assert!(import_out.status.success(), "{}", stderr(&import_out));
+
+    let imported: serde_json::Value = serde_json::from_str(&stdout(&import_out))?;
+    assert_eq!(imported["evm_address"], expected_addr);
+    assert_eq!(imported["wallet_type"], "local-eoa");
+
+    // `cae wallet status` matches `cae wallet show`.
+    let status_out = sb.cae(&["status", "--json"]);
+    assert!(status_out.status.success(), "{}", stderr(&status_out));
+    let status_json: serde_json::Value = serde_json::from_str(&stdout(&status_out))?;
+    assert_eq!(status_json["evm_address"], expected_addr);
+
+    // Backup contains previous address.
+    let bak = fs::read_to_string(sb.home.join("wallet.json.bak"))?;
+    assert!(bak.contains(&first_addr));
+
+    // Exported private key round-trips cleanly.
+    let export_out = sb.cae(&["export-key", "--force"]);
+    assert!(export_out.status.success(), "{}", stderr(&export_out));
+    assert_eq!(stdout(&export_out).trim(), known_privkey);
     Ok(())
 }

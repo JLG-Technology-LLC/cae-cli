@@ -40,7 +40,10 @@ impl fmt::Display for WalletError {
                 write!(f, "Daily spend allowance exceeded. {}", hint)
             }
             WalletError::NoWallet => {
-                write!(f, "No wallet found. Run `cae wallet init` to create one.")
+                write!(
+                    f,
+                    "No wallet found at ~/.cae/wallet.json. Launch Career Asset Engine to auto-sync your app wallet, run `cae wallet import-key` to import an existing key, or run `cae wallet init` to create one."
+                )
             }
             WalletError::Refused(msg) => write!(f, "{}", msg),
         }
@@ -71,6 +74,7 @@ pub enum WalletCommand {
         json: bool,
     },
     /// Display wallet status, address, network, and limits
+    #[command(visible_alias = "status")]
     Show {
         #[arg(long)]
         json: bool,
@@ -80,7 +84,11 @@ pub enum WalletCommand {
     /// Query ETH/USDC balances and available tailoring runs
     Balance(BalanceArgs),
     /// Request testnet tokens on Base Sepolia
+    #[command(visible_alias = "faucet")]
     Fund(FundArgs),
+    /// Import an existing secp256k1 private key into ~/.cae/wallet.json
+    #[command(visible_alias = "import")]
+    ImportKey(ImportKeyArgs),
     /// Switch the active default network
     SetNetwork {
         network: Network,
@@ -152,6 +160,24 @@ pub struct FundArgs {
     json: bool,
 }
 
+#[derive(Args, Debug)]
+pub struct ImportKeyArgs {
+    /// Read hex private key (with or without 0x) from standard input
+    #[arg(long)]
+    stdin: bool,
+    /// Read hex private key from the specified environment variable
+    #[arg(long, value_name = "ENV_VAR")]
+    private_key_env: Option<String>,
+    /// Default network for the imported wallet
+    #[arg(long, value_enum, default_value = "base-sepolia")]
+    network: Network,
+    /// Overwrite an existing wallet (kept as wallet.json.bak)
+    #[arg(long)]
+    force: bool,
+    #[arg(long)]
+    json: bool,
+}
+
 #[derive(Subcommand, Debug)]
 pub enum LimitAction {
     /// Show the current daily spend allowance
@@ -169,6 +195,7 @@ pub fn run(command: WalletCommand) -> Result<()> {
         WalletCommand::Address => handle_address(),
         WalletCommand::Balance(args) => handle_balance(args),
         WalletCommand::Fund(args) => handle_fund(args),
+        WalletCommand::ImportKey(args) => handle_import_key(args),
         WalletCommand::SetNetwork { network, json } => handle_set_network(network, json),
         WalletCommand::Limit { action, json } => handle_limit(action, json),
         WalletCommand::ExportKey { force, json } => handle_export_key(force, json),
@@ -270,9 +297,169 @@ fn maybe_backup_existing_profile(path: &Path, had_existing: bool, json: bool) ->
     Ok(())
 }
 
+fn encrypt_and_save_local_profile(
+    path: &Path,
+    private_key_hex: &str,
+    evm_address: &str,
+    network: Network,
+    force: bool,
+    json: bool,
+) -> Result<CandidateWalletProfile> {
+    let had_existing = path.exists();
+    if had_existing && !force {
+        bail!(
+            "A wallet already exists at {}. Re-run with --force to replace it \
+             (the current file will be kept as wallet.json.bak).",
+            path.display()
+        );
+    }
+
+    let existing_same_addr = if had_existing {
+        load_profile(path)
+            .ok()
+            .flatten()
+            .filter(|prev| prev.evm_address.eq_ignore_ascii_case(evm_address))
+    } else {
+        None
+    };
+
+    let passphrase = std::env::var("CAE_WALLET_PASSPHRASE")
+        .ok()
+        .filter(|v| !v.is_empty())
+        .map(Zeroizing::new);
+    let encrypted = match passphrase.as_deref() {
+        Some(pass) => crypto::encrypt_private_key_hex(
+            private_key_hex,
+            evm_address,
+            crypto::WrappingKey::Passphrase(pass.as_str()),
+        )?,
+        None => {
+            let master = load_or_create_master_key(path)?;
+            crypto::encrypt_private_key_hex(
+                private_key_hex,
+                evm_address,
+                crypto::WrappingKey::MasterKey(&master),
+            )?
+        }
+    };
+    drop(passphrase);
+
+    let (created_at, daily_limit_usdc, spent_today_usdc, last_spend_date) = match existing_same_addr
+    {
+        Some(prev) => (
+            prev.created_at.clone(),
+            prev.daily_limit_usdc,
+            prev.spent_today_usdc,
+            prev.last_spend_date.clone(),
+        ),
+        None => (
+            Utc::now().to_rfc3339(),
+            DEFAULT_DAILY_LIMIT_USDC,
+            0.0,
+            limit::today(),
+        ),
+    };
+
+    let profile = CandidateWalletProfile {
+        wallet_type: WalletType::LocalEoa,
+        evm_address: evm_address.to_string(),
+        email: None,
+        network,
+        created_at,
+        session_ref: None,
+        encrypted_privkey: Some(encrypted),
+        daily_limit_usdc,
+        spent_today_usdc,
+        last_spend_date,
+    };
+
+    maybe_backup_existing_profile(path, had_existing, json)?;
+    save_profile(path, &profile)?;
+    Ok(profile)
+}
+
+fn read_import_private_key(args: &ImportKeyArgs) -> Result<Zeroizing<String>> {
+    if let Some(ref var_name) = args.private_key_env {
+        let val = std::env::var(var_name)
+            .with_context(|| format!("Environment variable '{}' is not set", var_name))?;
+        let trimmed = Zeroizing::new(val.trim().to_string());
+        if trimmed.is_empty() {
+            bail!("Environment variable '{}' is empty.", var_name);
+        }
+        return Ok(trimmed);
+    }
+
+    if args.stdin {
+        let mut line = String::new();
+        std::io::stdin()
+            .lock()
+            .read_line(&mut line)
+            .context("Reading private key from stdin")?;
+        let trimmed = Zeroizing::new(line.trim().to_string());
+        line.zeroize();
+        if trimmed.is_empty() {
+            bail!("No private key received on stdin.");
+        }
+        return Ok(trimmed);
+    }
+
+    if std::io::stdin().is_terminal() && !args.json {
+        eprint!("Enter private key (hex): ");
+        std::io::stderr().flush()?;
+        let mut line = String::new();
+        std::io::stdin().lock().read_line(&mut line)?;
+        let trimmed = Zeroizing::new(line.trim().to_string());
+        line.zeroize();
+        if trimmed.is_empty() {
+            bail!("No private key entered.");
+        }
+        return Ok(trimmed);
+    }
+
+    bail!("Private key input required: pass --stdin or --private-key-env <ENV_VAR>.");
+}
+
 // -----------------------------------------------------------------------------
-// init
+// init / import-key
 // -----------------------------------------------------------------------------
+fn handle_import_key(args: ImportKeyArgs) -> Result<()> {
+    let path = wallet_path()?;
+    if path.exists() && !args.force {
+        bail!(
+            "A wallet already exists at {}. Re-run with --force to replace it \
+             (the current file will be kept as wallet.json.bak).",
+            path.display()
+        );
+    }
+
+    let raw_key = read_import_private_key(&args)?;
+    let normalized_hex = Zeroizing::new(raw_key.trim().trim_start_matches("0x").to_string());
+    let address = crypto::address_from_private_key_hex(normalized_hex.as_str())?;
+
+    let profile = encrypt_and_save_local_profile(
+        &path,
+        normalized_hex.as_str(),
+        &address,
+        args.network,
+        args.force,
+        args.json,
+    )?;
+
+    if args.json {
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&show_json(&profile, &path))?
+        );
+    } else {
+        println!(
+            "{} Imported private key into local wallet",
+            "✔".green().bold()
+        );
+        print_profile(&profile, &path);
+    }
+    Ok(())
+}
+
 fn handle_init(args: InitArgs) -> Result<()> {
     let path = wallet_path()?;
     let had_existing = path.exists();
@@ -286,41 +473,15 @@ fn handle_init(args: InitArgs) -> Result<()> {
 
     if args.local {
         let key = crypto::generate_local_key()?;
-        let passphrase = std::env::var("CAE_WALLET_PASSPHRASE")
-            .ok()
-            .filter(|v| !v.is_empty())
-            .map(Zeroizing::new);
-        let encrypted = match passphrase.as_deref() {
-            Some(pass) => crypto::encrypt_private_key_hex(
-                key.private_key_hex.as_str(),
-                &key.address,
-                crypto::WrappingKey::Passphrase(pass.as_str()),
-            )?,
-            None => {
-                let master = load_or_create_master_key(&path)?;
-                crypto::encrypt_private_key_hex(
-                    key.private_key_hex.as_str(),
-                    &key.address,
-                    crypto::WrappingKey::MasterKey(&master),
-                )?
-            }
-        };
-        let profile = CandidateWalletProfile {
-            wallet_type: WalletType::LocalEoa,
-            evm_address: key.address,
-            email: None,
-            network: args.network,
-            created_at: Utc::now().to_rfc3339(),
-            session_ref: None,
-            encrypted_privkey: Some(encrypted),
-            daily_limit_usdc: DEFAULT_DAILY_LIMIT_USDC,
-            spent_today_usdc: 0.0,
-            last_spend_date: limit::today(),
-        };
+        let profile = encrypt_and_save_local_profile(
+            &path,
+            key.private_key_hex.as_str(),
+            &key.address,
+            args.network,
+            args.force,
+            args.json,
+        )?;
         drop(key.private_key_hex);
-        drop(passphrase);
-        maybe_backup_existing_profile(&path, had_existing, args.json)?;
-        save_profile(&path, &profile)?;
 
         if args.json {
             println!(
