@@ -1,0 +1,382 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "ProjectLedger",
+  "description": "On-disk project tracking record (~/.cae/projects/<id>.json), owned by cae-cli.",
+  "type": "object",
+  "required": [
+    "id",
+    "name",
+    "canonical_path",
+    "tracked_at",
+    "updated_at",
+    "ecosystems",
+    "manifests",
+    "context_files",
+    "commits",
+    "tags"
+  ],
+  "properties": {
+    "id": {
+      "type": "string"
+    },
+    "name": {
+      "type": "string"
+    },
+    "canonical_path": {
+      "type": "string"
+    },
+    "tracked_at": {
+      "type": "string"
+    },
+    "updated_at": {
+      "type": "string"
+    },
+    "ecosystems": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "git": {
+      "anyOf": [
+        {
+          "$ref": "#/definitions/GitStatusInfo"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "manifests": {
+      "type": "array",
+      "items": {
+        "$ref": "#/definitions/ManifestInfo"
+      }
+    },
+    "context_files": {
+      "type": "array",
+      "items": {
+        "$ref": "#/definitions/ContextFile"
+      }
+    },
+    "commits": {
+      "type": "array",
+      "items": {
+        "$ref": "#/definitions/GitCommitRecord"
+      }
+    },
+    "tags": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "notes": {
+      "type": [
+        "string",
+        "null"
+      ]
+    }
+  },
+  "definitions": {
+    "ContextFile": {
+      "type": "object",
+      "required": [
+        "context_type",
+        "relative_path",
+        "file_size_bytes",
+        "line_count",
+        "word_count",
+        "sha256",
+        "headings"
+      ],
+      "properties": {
+        "context_type": {
+          "$ref": "#/definitions/ContextType"
+        },
+        "relative_path": {
+          "type": "string"
+        },
+        "file_size_bytes": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "line_count": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "word_count": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "sha256": {
+          "type": "string"
+        },
+        "last_modified": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "headings": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "summary": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "preview": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    },
+    "ContextType": {
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "Architecture",
+            "Readme",
+            "Design",
+            "Memory"
+          ]
+        },
+        {
+          "type": "object",
+          "required": [
+            "Custom"
+          ],
+          "properties": {
+            "Custom": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false
+        }
+      ]
+    },
+    "DependencyInfo": {
+      "type": "object",
+      "required": [
+        "name",
+        "is_dev"
+      ],
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "version": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "is_dev": {
+          "type": "boolean"
+        }
+      }
+    },
+    "GitCommitRecord": {
+      "type": "object",
+      "required": [
+        "hash",
+        "short_hash",
+        "author",
+        "date",
+        "message",
+        "branch",
+        "recorded_at",
+        "changed_files"
+      ],
+      "properties": {
+        "hash": {
+          "type": "string"
+        },
+        "short_hash": {
+          "type": "string"
+        },
+        "author": {
+          "type": "string"
+        },
+        "date": {
+          "type": "string"
+        },
+        "message": {
+          "type": "string"
+        },
+        "branch": {
+          "type": "string"
+        },
+        "recorded_at": {
+          "type": "string"
+        },
+        "changed_files": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "note": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    },
+    "GitStatusInfo": {
+      "type": "object",
+      "required": [
+        "is_git_repo",
+        "is_dirty",
+        "modified_count",
+        "untracked_count",
+        "staged_count",
+        "status_summary"
+      ],
+      "properties": {
+        "is_git_repo": {
+          "type": "boolean"
+        },
+        "root_path": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "current_branch": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "head_commit": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "head_short_commit": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "head_commit_message": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "head_author": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "head_date": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "remote_origin_url": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "is_dirty": {
+          "type": "boolean"
+        },
+        "modified_count": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "untracked_count": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "staged_count": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "status_summary": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "ManifestInfo": {
+      "type": "object",
+      "required": [
+        "ecosystem",
+        "file_name",
+        "relative_path",
+        "dependencies_count",
+        "dependencies",
+        "metadata"
+      ],
+      "properties": {
+        "ecosystem": {
+          "type": "string"
+        },
+        "file_name": {
+          "type": "string"
+        },
+        "relative_path": {
+          "type": "string"
+        },
+        "name": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "version": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "description": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "dependencies_count": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "dependencies": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/DependencyInfo"
+          }
+        },
+        "metadata": {
+          "type": "object",
+          "additionalProperties": true
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,79 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "CandidateWalletProfile",
+  "description": "On-disk candidate wallet record (~/.cae/wallet.json), owned by cae-cli.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "wallet_type",
+    "evm_address",
+    "network",
+    "created_at",
+    "daily_limit_usdc",
+    "spent_today_usdc",
+    "last_spend_date"
+  ],
+  "properties": {
+    "wallet_type": {
+      "$ref": "#/definitions/WalletType"
+    },
+    "evm_address": {
+      "type": "string"
+    },
+    "email": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "default": null
+    },
+    "network": {
+      "$ref": "#/definitions/Network"
+    },
+    "created_at": {
+      "type": "string"
+    },
+    "session_ref": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "default": null
+    },
+    "encrypted_privkey": {
+      "description": "Versioned AES-256-GCM envelope (enc:v1:aes256gcm:...) for local-eoa wallets.",
+      "type": [
+        "string",
+        "null"
+      ],
+      "default": null
+    },
+    "daily_limit_usdc": {
+      "type": "number",
+      "format": "double"
+    },
+    "spent_today_usdc": {
+      "type": "number",
+      "format": "double"
+    },
+    "last_spend_date": {
+      "type": "string"
+    }
+  },
+  "definitions": {
+    "WalletType": {
+      "type": "string",
+      "enum": [
+        "cdp-embedded",
+        "local-eoa"
+      ]
+    },
+    "Network": {
+      "type": "string",
+      "enum": [
+        "base-sepolia",
+        "base"
+      ]
+    }
+  }
+}

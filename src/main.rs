@@ -1,8 +1,4 @@
-mod context;
-mod git;
-mod ledger;
-mod manifest;
-mod wallet;
+use cae_cli::{context, git, ledger, manifest, wallet};
 
 use anyhow::{bail, Context, Result};
 use chrono::Utc;
@@ -12,13 +8,13 @@ use sha2::Digest;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use crate::context::extract_agent_context;
-use crate::git::{get_commit_record, inspect_git_status};
-use crate::ledger::{
+use context::extract_agent_context;
+use git::{get_commit_record, inspect_git_status};
+use ledger::{
     delete_ledger, find_ledger, find_ledger_for_current_dir, get_ledger_dir, list_all_ledgers,
     sanitize_project_id, save_ledger, ProjectLedger,
 };
-use crate::manifest::detect_and_parse_manifests;
+use manifest::detect_and_parse_manifests;
 
 #[derive(Parser, Debug)]
 #[command(name = "cae")]

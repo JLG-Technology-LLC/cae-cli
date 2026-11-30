@@ -8,6 +8,7 @@ use crate::git::{GitCommitRecord, GitStatusInfo};
 use crate::manifest::ManifestInfo;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[cfg_attr(feature = "contracts", derive(schemars::JsonSchema))]
 pub struct ProjectLedger {
     pub id: String,
     pub name: String,
