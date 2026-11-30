@@ -23,9 +23,18 @@ use crate::manifest::detect_and_parse_manifests;
 #[derive(Parser, Debug)]
 #[command(name = "cae")]
 #[command(author = "CAE Team")]
-#[command(version = "0.1.0")]
+#[command(version, disable_version_flag = true)]
 #[command(about = "Career Asset Engine CLI - tracks projects, manifests, agent context, and commits", long_about = None)]
 struct Cli {
+    /// Print version
+    #[arg(
+        short = 'v',
+        visible_short_alias = 'V',
+        long = "version",
+        action = clap::ArgAction::Version
+    )]
+    version: (),
+
     #[command(subcommand)]
     command: Commands,
 }
