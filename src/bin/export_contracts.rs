@@ -1,7 +1,7 @@
 #[cfg(feature = "contracts")]
 fn main() -> anyhow::Result<()> {
     use anyhow::Context;
-    use cae_cli::ledger::ProjectLedger;
+    use cae_cli::ledger::{DirCommandOutput, ProjectLedger};
     use cae_cli::wallet::crypto::{
         address_from_private_key_hex, encrypt_private_key_hex_with_salt_nonce, WrappingKey,
     };
@@ -24,6 +24,12 @@ fn main() -> anyhow::Result<()> {
     fs::write(
         contracts_dir.join("project-ledger.schema.json"),
         serde_json::to_string_pretty(&ledger_schema)? + "\n",
+    )?;
+
+    let dir_output_schema = schema_for!(DirCommandOutput);
+    fs::write(
+        contracts_dir.join("dir-output.schema.json"),
+        serde_json::to_string_pretty(&dir_output_schema)? + "\n",
     )?;
 
     // Golden crypto test vectors derived directly from cae-cli's ring/k256/sha3 implementation.

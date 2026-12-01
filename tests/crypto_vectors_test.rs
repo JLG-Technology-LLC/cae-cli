@@ -175,7 +175,11 @@ fn golden_crypto_vectors_match_and_roundtrip() {
 
 #[test]
 fn storage_schemas_are_valid_json_schemas() {
-    for file in ["wallet-profile.schema.json", "project-ledger.schema.json"] {
+    for file in [
+        "wallet-profile.schema.json",
+        "project-ledger.schema.json",
+        "dir-output.schema.json",
+    ] {
         let path = contracts_dir().join(file);
         let raw = fs::read_to_string(&path).unwrap_or_else(|e| panic!("read {file}: {e}"));
         let schema: Value =
@@ -186,5 +190,39 @@ fn storage_schemas_are_valid_json_schemas() {
             "{file} $schema"
         );
         assert!(schema["properties"].is_object(), "{file} properties");
+    }
+}
+
+#[cfg(feature = "contracts")]
+#[test]
+fn exported_schemas_are_fresh() {
+    use cae_cli::ledger::{DirCommandOutput, ProjectLedger};
+    use cae_cli::wallet::profile::CandidateWalletProfile;
+    use schemars::schema_for;
+
+    let expected = [
+        (
+            "wallet-profile.schema.json",
+            serde_json::to_value(schema_for!(CandidateWalletProfile)).unwrap(),
+        ),
+        (
+            "project-ledger.schema.json",
+            serde_json::to_value(schema_for!(ProjectLedger)).unwrap(),
+        ),
+        (
+            "dir-output.schema.json",
+            serde_json::to_value(schema_for!(DirCommandOutput)).unwrap(),
+        ),
+    ];
+
+    for (file, generated) in expected {
+        let path = contracts_dir().join(file);
+        let raw = fs::read_to_string(&path).unwrap_or_else(|e| panic!("read {file}: {e}"));
+        let committed: Value =
+            serde_json::from_str(&raw).unwrap_or_else(|e| panic!("parse {file}: {e}"));
+        assert_eq!(
+            committed, generated,
+            "{file} is stale; re-run `just export-contracts`"
+        );
     }
 }

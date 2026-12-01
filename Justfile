@@ -10,7 +10,12 @@ export-contracts:
 
 # Verify golden crypto test vectors and schema contracts
 verify-contracts:
-    cargo test --test crypto_vectors_test
+    cargo test --features contracts --test crypto_vectors_test
+
+# Verify contracts/ matches git HEAD with no uncommitted drift
+check-drift:
+    git diff --exit-code contracts/
+    test -z "$(git ls-files --others --exclude-standard contracts/)"
 
 # Run full test suite
 test:

@@ -7,6 +7,18 @@ use crate::context::ContextFile;
 use crate::git::{GitCommitRecord, GitStatusInfo};
 use crate::manifest::ManifestInfo;
 
+pub const DIR_OUTPUT_SCHEMA_VERSION: u32 = 1;
+
+/// Structured JSON output for `cae dir --json` (`contracts/dir-output.schema.json`).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[cfg_attr(feature = "contracts", derive(schemars::JsonSchema))]
+pub struct DirCommandOutput {
+    pub cae_home: String,
+    pub projects_dir: String,
+    pub wallet_path: String,
+    pub schema_version: u32,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[cfg_attr(feature = "contracts", derive(schemars::JsonSchema))]
 pub struct ProjectLedger {
@@ -22,6 +34,31 @@ pub struct ProjectLedger {
     pub commits: Vec<GitCommitRecord>,
     pub tags: Vec<String>,
     pub notes: Option<String>,
+}
+
+/// Resolve `<cae_home>`: `$CAE_HOME` when set, otherwise `~/.cae`.
+pub fn get_cae_home() -> Result<PathBuf> {
+    if let Some(custom) = std::env::var_os("CAE_HOME").filter(|v| !v.is_empty()) {
+        let custom = PathBuf::from(custom);
+        if !custom.is_absolute() {
+            return Err(anyhow::anyhow!("CAE_HOME must be an absolute path"));
+        }
+        return Ok(custom);
+    }
+    let raw_home = dirs::home_dir().context("Could not determine user home directory")?;
+    Ok(normalize_home_dir(raw_home).join(".cae"))
+}
+
+/// Build the structured `cae dir --json` output payload.
+pub fn build_dir_command_output() -> Result<DirCommandOutput> {
+    Ok(DirCommandOutput {
+        cae_home: get_cae_home()?.to_string_lossy().into_owned(),
+        projects_dir: get_ledger_dir()?.to_string_lossy().into_owned(),
+        wallet_path: crate::wallet::profile::wallet_path()?
+            .to_string_lossy()
+            .into_owned(),
+        schema_version: DIR_OUTPUT_SCHEMA_VERSION,
+    })
 }
 
 /// Normalize a home directory path, stripping macOS App Sandbox container suffixes if present.
