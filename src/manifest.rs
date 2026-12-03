@@ -5,6 +5,7 @@ use std::fs;
 use std::path::Path;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[cfg_attr(feature = "contracts", derive(schemars::JsonSchema))]
 pub struct DependencyInfo {
     pub name: String,
     pub version: Option<String>,
@@ -12,6 +13,7 @@ pub struct DependencyInfo {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[cfg_attr(feature = "contracts", derive(schemars::JsonSchema))]
 pub struct ManifestInfo {
     pub ecosystem: String,
     pub file_name: String,

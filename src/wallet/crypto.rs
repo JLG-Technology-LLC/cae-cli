@@ -129,13 +129,6 @@ pub fn encrypt_private_key_hex(
     evm_address: &str,
     wrapping: WrappingKey<'_>,
 ) -> Result<String> {
-    let raw = private_key_hex.trim().trim_start_matches("0x");
-    let raw_bytes =
-        Zeroizing::new(hex::decode(raw).map_err(|_| anyhow!("Private key is not valid hex"))?);
-    if raw_bytes.len() != 32 || SecretKey::from_slice(raw_bytes.as_slice()).is_err() {
-        bail!("Private key must be a valid 32-byte secp256k1 scalar");
-    }
-
     let mut salt = [0u8; SALT_LEN];
     getrandom::getrandom(&mut salt)
         .map_err(|e| anyhow!("Secure random number generator unavailable: {}", e))?;
@@ -143,14 +136,40 @@ pub fn encrypt_private_key_hex(
     getrandom::getrandom(&mut nonce_bytes)
         .map_err(|e| anyhow!("Secure random number generator unavailable: {}", e))?;
 
-    let aes_key = derive_aes_key(wrapping, &salt)?;
+    encrypt_private_key_hex_with_salt_nonce(
+        private_key_hex,
+        evm_address,
+        wrapping,
+        &salt,
+        &nonce_bytes,
+    )
+}
+
+/// Deterministic variant of [`encrypt_private_key_hex`] using caller-supplied salt and nonce.
+///
+/// Intended exclusively for golden test vector generation and cross-language verification.
+pub fn encrypt_private_key_hex_with_salt_nonce(
+    private_key_hex: &str,
+    evm_address: &str,
+    wrapping: WrappingKey<'_>,
+    salt: &[u8; SALT_LEN],
+    nonce_bytes: &[u8; NONCE_LEN],
+) -> Result<String> {
+    let raw = private_key_hex.trim().trim_start_matches("0x");
+    let raw_bytes =
+        Zeroizing::new(hex::decode(raw).map_err(|_| anyhow!("Private key is not valid hex"))?);
+    if raw_bytes.len() != 32 || SecretKey::from_slice(raw_bytes.as_slice()).is_err() {
+        bail!("Private key must be a valid 32-byte secp256k1 scalar");
+    }
+
+    let aes_key = derive_aes_key(wrapping, salt)?;
     let unbound = aead::UnboundKey::new(&aead::AES_256_GCM, aes_key.as_slice())
         .map_err(|_| anyhow!("Invalid AES-256-GCM key"))?;
     let key = aead::LessSafeKey::new(unbound);
 
     let aad_addr = evm_address.to_ascii_lowercase();
     let aad = aead::Aad::from(aad_addr.as_bytes());
-    let nonce = aead::Nonce::assume_unique_for_key(nonce_bytes);
+    let nonce = aead::Nonce::assume_unique_for_key(*nonce_bytes);
     let mut buf = Vec::with_capacity(raw_bytes.len() + aead::AES_256_GCM.tag_len());
     buf.extend_from_slice(raw_bytes.as_slice());
     let mut in_out = Zeroizing::new(buf);

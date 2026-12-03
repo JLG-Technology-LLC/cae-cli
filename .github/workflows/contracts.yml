@@ -1,0 +1,80 @@
+name: Boundary 1 Contracts (cae-cli)
+
+on:
+  pull_request:
+    paths:
+      - 'src/ledger.rs'
+      - 'src/context.rs'
+      - 'src/git.rs'
+      - 'src/manifest.rs'
+      - 'src/wallet/**'
+      - 'src/bin/export_contracts.rs'
+      - 'contracts/**'
+      - 'Justfile'
+      - '.github/workflows/contracts.yml'
+  push:
+    branches:
+      - main
+      - dev
+    paths:
+      - 'src/ledger.rs'
+      - 'src/context.rs'
+      - 'src/git.rs'
+      - 'src/manifest.rs'
+      - 'src/wallet/**'
+      - 'src/bin/export_contracts.rs'
+      - 'contracts/**'
+      - 'Justfile'
+      - '.github/workflows/contracts.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.head_ref || github.ref_name }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  verify-and-dispatch:
+    name: Export, Drift Check & Verify Contracts
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout Source Code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+
+      - name: Install Rust Stable Toolchain
+        uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec
+
+      - name: Cache Cargo Registry & Build Artifacts
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+
+      - name: Install just
+        run: command -v just >/dev/null 2>&1 || (sudo apt-get update -y && sudo apt-get install -y just)
+
+      - name: Export and verify schemas + golden crypto vectors
+        run: |
+          just export-contracts
+          just check-drift
+          just verify-contracts
+
+      - name: Notify AICareerAssetEngine on upstream merge
+        if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/dev')
+        env:
+          GH_TOKEN: ${{ secrets.CROSS_REPO_DISPATCH_TOKEN }}
+          UPSTREAM_SHA: ${{ github.sha }}
+          UPSTREAM_REF: ${{ github.ref_name }}
+        run: |
+          if [ -z "$GH_TOKEN" ]; then
+            echo "::warning::CROSS_REPO_DISPATCH_TOKEN is not configured; skipping cross-repo dispatch."
+            exit 0
+          fi
+          gh api \
+            --method POST \
+            -H "Accept: application/vnd.github+json" \
+            repos/JLG-Technology-LLC/AICareerAssetEngine/dispatches \
+            -f event_type="cae-cli-contract-updated" \
+            -f "client_payload[sha]=${UPSTREAM_SHA}" \
+            -f "client_payload[ref]=${UPSTREAM_REF}"

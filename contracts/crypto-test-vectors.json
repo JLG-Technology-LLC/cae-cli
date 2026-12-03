@@ -1,0 +1,30 @@
+{
+  "aad_rule": "evm_address.to_ascii_lowercase()",
+  "cipher": "AES-256-GCM",
+  "envelope_prefix": "enc:v1:aes256gcm:",
+  "hkdf_info": "cae-cli:wallet-privkey:v1",
+  "pbkdf2_iterations": 100000,
+  "vectors": [
+    {
+      "envelope": "enc:v1:aes256gcm:hkdf:oKGio6SlpqeoqaqrrK2urw:sLGys7S1tre4ubq7:ulr9hjiRAKUHM3j5fh0_zcJkIKm4D1sdr0ZDIql8D1WV2d8E7hRss3pQzcZjJTtc",
+      "evm_address": "0x2c7536E3605D9C16a7a3D7b1898e529396a65c23",
+      "kdf": "hkdf",
+      "master_key_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+      "name": "hkdf-master-key-v1",
+      "nonce_hex": "b0b1b2b3b4b5b6b7b8b9babb",
+      "private_key_hex": "4c0883a69102937d6231471b5dbb6204fe5129617082792ae468d01a3f362318",
+      "salt_hex": "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf"
+    },
+    {
+      "envelope": "enc:v1:aes256gcm:pbkdf2:oKGio6SlpqeoqaqrrK2urw:sLGys7S1tre4ubq7:DuQrHNJEMtK-_bWhzMqjVOnXBTFLIxSeQAkigc57KquiqEtHLm3BLr9W40UgSaHv",
+      "evm_address": "0x2c7536E3605D9C16a7a3D7b1898e529396a65c23",
+      "kdf": "pbkdf2",
+      "name": "pbkdf2-passphrase-v1",
+      "nonce_hex": "b0b1b2b3b4b5b6b7b8b9babb",
+      "passphrase": "correct-horse-battery-staple",
+      "private_key_hex": "4c0883a69102937d6231471b5dbb6204fe5129617082792ae468d01a3f362318",
+      "salt_hex": "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf"
+    }
+  ],
+  "version": 1
+}

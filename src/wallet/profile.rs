@@ -11,6 +11,7 @@ use crate::ledger::normalize_home_dir;
 pub const DEFAULT_DAILY_LIMIT_USDC: f64 = 0.15;
 
 #[derive(Serialize, Deserialize, ValueEnum, Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "contracts", derive(schemars::JsonSchema))]
 pub enum WalletType {
     #[serde(rename = "cdp-embedded")]
     #[value(name = "cdp-embedded")]
@@ -30,6 +31,7 @@ impl WalletType {
 }
 
 #[derive(Serialize, Deserialize, ValueEnum, Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "contracts", derive(schemars::JsonSchema))]
 pub enum Network {
     #[serde(rename = "base-sepolia")]
     #[value(name = "base-sepolia")]
@@ -65,6 +67,7 @@ impl Network {
 /// On-disk candidate wallet record (`~/.cae/wallet.json`), conforming to
 /// `contracts/wallet-profile.schema.json`.
 #[derive(Serialize, Deserialize, Clone, PartialEq)]
+#[cfg_attr(feature = "contracts", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct CandidateWalletProfile {
     pub wallet_type: WalletType,
