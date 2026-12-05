@@ -11,6 +11,7 @@ on:
       - 'src/bin/export_contracts.rs'
       - 'contracts/**'
       - 'Justfile'
+      - '.mise.toml'
       - '.github/workflows/contracts.yml'
   push:
     branches:
@@ -25,6 +26,7 @@ on:
       - 'src/bin/export_contracts.rs'
       - 'contracts/**'
       - 'Justfile'
+      - '.mise.toml'
       - '.github/workflows/contracts.yml'
   workflow_dispatch:
 
@@ -45,14 +47,11 @@ jobs:
       - name: Checkout Source Code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
 
-      - name: Install Rust Stable Toolchain
-        uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec
+      - name: Set up Pinned Toolchains (mise)
+        uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92  # v5.5.0
 
       - name: Cache Cargo Registry & Build Artifacts
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
-
-      - name: Install just
-        run: command -v just >/dev/null 2>&1 || (sudo apt-get update -y && sudo apt-get install -y just)
 
       - name: Export and verify schemas + golden crypto vectors
         run: |
