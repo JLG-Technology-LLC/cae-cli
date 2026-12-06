@@ -428,6 +428,14 @@ fn test_ci_cd_all_commands_and_subcommands_end_to_end() -> Result<(), Box<dyn st
     assert_success(&status_dir_out, "cae status --dir");
     assert_eq!(stdout(&status_dir_out).trim(), dir_path);
 
+    let dir_json_out = h.run_cae(&["dir", "--json"]);
+    assert_success(&dir_json_out, "cae dir --json");
+    let dir_json: serde_json::Value = serde_json::from_str(&stdout(&dir_json_out))?;
+    assert_eq!(dir_json["schema_version"], 1);
+    assert_eq!(dir_json["projects_dir"], dir_path);
+    assert!(!dir_json["cae_home"].as_str().unwrap_or("").is_empty());
+    assert!(!dir_json["wallet_path"].as_str().unwrap_or("").is_empty());
+
     // -------------------------------------------------------------------------
     // 3. Project Tracking: track (with --id, --name, --tag, --notes)
     // -------------------------------------------------------------------------

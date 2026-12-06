@@ -1,0 +1,28 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "DirCommandOutput",
+  "description": "Structured JSON output for `cae dir --json` (`contracts/dir-output.schema.json`).",
+  "type": "object",
+  "required": [
+    "cae_home",
+    "projects_dir",
+    "schema_version",
+    "wallet_path"
+  ],
+  "properties": {
+    "cae_home": {
+      "type": "string"
+    },
+    "projects_dir": {
+      "type": "string"
+    },
+    "schema_version": {
+      "type": "integer",
+      "format": "uint32",
+      "minimum": 0.0
+    },
+    "wallet_path": {
+      "type": "string"
+    }
+  }
+}

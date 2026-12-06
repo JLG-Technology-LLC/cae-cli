@@ -1,8 +1,4 @@
-mod context;
-mod git;
-mod ledger;
-mod manifest;
-mod wallet;
+use cae_cli::{context, git, ledger, manifest, wallet};
 
 use anyhow::{bail, Context, Result};
 use chrono::Utc;
@@ -12,13 +8,13 @@ use sha2::Digest;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use crate::context::extract_agent_context;
-use crate::git::{get_commit_record, inspect_git_status};
-use crate::ledger::{
+use context::extract_agent_context;
+use git::{get_commit_record, inspect_git_status};
+use ledger::{
     delete_ledger, find_ledger, find_ledger_for_current_dir, get_ledger_dir, list_all_ledgers,
     sanitize_project_id, save_ledger, ProjectLedger,
 };
-use crate::manifest::detect_and_parse_manifests;
+use manifest::detect_and_parse_manifests;
 
 #[derive(Parser, Debug)]
 #[command(name = "cae")]
@@ -89,7 +85,11 @@ enum Commands {
     },
 
     /// Print the directory where tracked project ledger files are stored
-    Dir,
+    Dir {
+        /// Output structured JSON contract (cae_home, projects_dir, wallet_path, schema_version)
+        #[arg(long)]
+        json: bool,
+    },
 
     /// Record a git commit into the project ledger
     RecordCommit {
@@ -138,13 +138,13 @@ fn main() -> Result<()> {
             dir,
         } => {
             if dir {
-                handle_dir()
+                handle_dir(json)
             } else {
                 handle_status(target, all, json)
             }
         }
 
-        Commands::Dir => handle_dir(),
+        Commands::Dir { json } => handle_dir(json),
 
         Commands::RecordCommit {
             project,
@@ -163,9 +163,15 @@ fn main() -> Result<()> {
     }
 }
 
-fn handle_dir() -> Result<()> {
-    let dir = get_ledger_dir().with_context(|| "Failed to retrieve ledger directory")?;
-    println!("{}", dir.display());
+fn handle_dir(json_output: bool) -> Result<()> {
+    if json_output {
+        let out = ledger::build_dir_command_output()
+            .with_context(|| "Failed to resolve CAE directory paths")?;
+        println!("{}", serde_json::to_string_pretty(&out)?);
+    } else {
+        let dir = get_ledger_dir().with_context(|| "Failed to retrieve ledger directory")?;
+        println!("{}", dir.display());
+    }
     Ok(())
 }
 

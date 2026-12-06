@@ -13,6 +13,7 @@ Standalone Rust CLI tool and automation agent for tracking software projects, di
 
 - [Features Overview](#features-overview)
 - [Installation & Build](#installation--build)
+  - [Release Verification (Checksums & Attestations)](#release-verification-checksums--attestations)
 - [Quick Start](#quick-start)
 - [Complete CLI Command Reference](#complete-cli-command-reference)
   - [`cae track`](#1-cae-track)
@@ -102,6 +103,21 @@ Verify global availability:
 
 ```bash
 cae --help
+```
+
+### Release Verification (Checksums & Attestations)
+
+Pre-built release archives (`x86_64-unknown-linux-gnu`, `aarch64-apple-darwin`, `x86_64-apple-darwin`, `x86_64-pc-windows-msvc`), the Boundary 1 `contracts/` bundle (`cae-<tag>-contracts.tar.gz` and canonical JSON files), a CycloneDX SBOM (`cae-<tag>-sbom.cdx.json`), SHA-256 `checksums.txt`, and GitHub Artifact Provenance Attestations are attached to every GitHub Release.
+
+Verify archive integrity with `checksums.txt` and cryptographic build provenance with GitHub CLI (`gh`):
+
+```bash
+# 1. Verify SHA-256 checksum for your downloaded release archive
+sha256sum --check checksums.txt --ignore-missing
+
+# 2. Verify SLSA build provenance attestation against the repository
+gh attestation verify cae-v0.2.0-x86_64-unknown-linux-gnu.tar.gz \
+  --repo JLG-Technology-LLC/cae-cli
 ```
 
 ---
