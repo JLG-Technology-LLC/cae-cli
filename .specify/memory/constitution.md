@@ -1,6 +1,10 @@
 <!--
 Sync Impact Report
-- Version change: 1.0.0 → 1.1.0 (MINOR, 2026-11-11): Principle I relaxed from "strictly offline"
+- Version change: 1.1.0 → 1.2.0 (MINOR, 2026-12-03): Added Principle VI (Boundary 1 Contract
+  Authority) codifying `cae-cli` as the single source of truth for `~/.cae/` JSON Schemas
+  (`schemars`) and `enc:v1` golden crypto test vectors, and added `just export-contracts` /
+  `just verify-contracts` to Development Workflow & Quality Gates.
+- Previous change: 1.0.0 → 1.1.0 (MINOR, 2026-11-11): Principle I relaxed from "strictly offline"
   to "no telemetry / no cloud sync of ledger data", permitting explicit user-initiated network
   calls from `cae wallet` (spec 005-cdp-wallet-cli). Rationale: balance, faucet, and CDP auth are
   inherently networked; project-tracking commands stay offline.
@@ -82,15 +86,30 @@ code paths MUST avoid `.unwrap()` and `.expect()` on fallible I/O or user input,
 **Rationale**: Dual-mode CLI output enables seamless integration with both human developers and
 Spec Kit / Antigravity coding agents while Rust's type system enforces runtime reliability.
 
+### VI. Boundary 1 Contract Authority (`~/.cae/` Schemas & Golden Crypto Vectors)
+`cae-cli` is the Single Source of Truth for Boundary 1 of the Dual-Boundary Contract-Driven
+Architecture: local `~/.cae/` storage schemas (`contracts/wallet-profile.schema.json`,
+`contracts/project-ledger.schema.json`, `contracts/dir-output.schema.json`) exported via Rust
+`schemars` (`--features contracts`) and deterministic `enc:v1` golden crypto test vectors
+(`contracts/crypto-test-vectors.json`). Any change to serialized `~/.cae/` structs, `cae dir --json`
+output, or wallet key encryption MUST regenerate artifacts via `just export-contracts` and pass
+`just verify-contracts` (`cargo test --test crypto_vectors_test`) before merge. Contract changes
+MUST merge to `dev` in `cae-cli` before downstream sync PRs in `AICareerAssetEngine`.
+
+**Rationale**: Machine-readable schemas and deterministic crypto vectors guarantee cross-language
+parity between Rust (`cae-cli`) and Dart (`AICareerAssetEngine`) and catch breaking storage or
+encryption drift in CI before release.
+
 ## Technology Stack & Operational Constraints
 
 - **Language & Toolchain**: Rust (2021 edition, compatible with stable Rust `>=1.75`), managed via
-  `Cargo.toml` and `Cargo.lock`.
+  `Cargo.toml` and `Cargo.lock`, with task orchestration via `Justfile`.
 - **Core Crates**: `clap` (v4 derive CLI parsing), `serde` / `serde_json` / `serde_yaml` / `toml`
-  (manifest and ledger serialization), `sha2` + `hex` (content hashing), `walkdir` (bounded
-  filesystem traversal), `chrono` (UTC ISO-8601 timestamps), and `anyhow` (structured error context).
-- **Storage Boundary**: Local filesystem ledger at `~/.cae/projects/<id>.json` (configurable via
-  environment/path overrides for hermetic tests).
+  (manifest and ledger serialization), `schemars` (optional `contracts` feature for JSON Schema
+  export), `sha2` + `hex` (content hashing), `walkdir` (bounded filesystem traversal), `chrono`
+  (UTC ISO-8601 timestamps), and `anyhow` (structured error context).
+- **Storage Boundary**: Local filesystem ledger at `~/.cae/projects/<id>.json` and wallet profile at
+  `~/.cae/wallet.json` (configurable via environment/path overrides for hermetic tests).
 
 ## Development Workflow & Quality Gates
 
@@ -99,15 +118,17 @@ Spec Kit / Antigravity coding agents while Rust's type system enforces runtime r
    either the `bugfix` workflow (`speckit-bug-assess` → `fix` → `test`) or standard issue/PR review.
 2. **Formatting & Linting Gate**: All changes MUST pass `cargo fmt --all -- --check` and
    `cargo clippy --all-targets --all-features -- -D warnings`.
-3. **Automated Test Gate**: All unit and integration tests MUST pass via `cargo test --all-targets`.
+3. **Automated Test & Contract Gate**: All unit and integration tests MUST pass via
+   `cargo test --all-targets --all-features`, and Boundary 1 contract parity MUST pass
+   `just export-contracts && just verify-contracts` with zero uncommitted contract drift.
 4. **Code Review Boundary**: All changes must comply with `.opencodereview/rule.json` and preserve
-   JSON ledger compatibility with `AICareerAssetEngine`.
+   JSON ledger, `dir-output`, and `enc:v1` crypto compatibility with `AICareerAssetEngine`.
 
 ## Governance
 
 This Constitution is the architectural authority for `cae-cli`. Every specification
 (`/speckit-specify`), implementation plan (`/speckit-plan`), task breakdown (`/speckit-tasks`),
-and pull request review MUST verify compliance with Core Principles I–V.
+and pull request review MUST verify compliance with Core Principles I–VI.
 
 - **Amendment Procedure**: Amendments require a documented rationale, an updated Sync Impact Report,
   and a Semantic Version bump in `.specify/memory/constitution.md`.
@@ -115,7 +136,7 @@ and pull request review MUST verify compliance with Core Principles I–V.
   - `MAJOR`: Backward-incompatible ledger schema changes or removal of a Core Principle.
   - `MINOR`: New Core Principle or expanded ecosystem support requirements.
   - `PATCH`: Clarifications, formatting refinements, or non-semantic updates.
-- **Compliance Review**: Any PR violating local-first privacy, read-only Git introspection, or
-  hermetic test isolation MUST be rejected until remediated.
+- **Compliance Review**: Any PR violating local-first privacy, read-only Git introspection,
+  hermetic test isolation, or Boundary 1 contract freshness MUST be rejected until remediated.
 
-**Version**: 1.1.0 | **Ratified**: 2026-11-09 | **Last Amended**: 2026-11-11
+**Version**: 1.2.0 | **Ratified**: 2026-11-09 | **Last Amended**: 2026-12-03

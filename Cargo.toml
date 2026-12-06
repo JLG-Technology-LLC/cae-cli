@@ -8,6 +8,14 @@ description = "Career Asset Engine standalone CLI - tracks projects, manifests, 
 name = "cae"
 path = "src/main.rs"
 
+[[bin]]
+name = "export-contracts"
+path = "src/bin/export_contracts.rs"
+required-features = ["contracts"]
+
+[features]
+contracts = ["dep:schemars"]
+
 [dependencies]
 clap = { version = "4.5", features = ["derive", "cargo"] }
 serde = { version = "1.0", features = ["derive"] }
@@ -30,3 +38,4 @@ ring = "0.17"
 base64 = "0.22"
 subtle = "2.6"
 url = "2.5"
+schemars = { version = "0.8", optional = true }

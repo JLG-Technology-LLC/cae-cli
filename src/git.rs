@@ -5,6 +5,7 @@ use std::path::Path;
 use std::process::Command;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[cfg_attr(feature = "contracts", derive(schemars::JsonSchema))]
 pub struct GitCommitRecord {
     pub hash: String,
     pub short_hash: String,
@@ -18,6 +19,7 @@ pub struct GitCommitRecord {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[cfg_attr(feature = "contracts", derive(schemars::JsonSchema))]
 pub struct GitStatusInfo {
     pub is_git_repo: bool,
     pub root_path: Option<String>,

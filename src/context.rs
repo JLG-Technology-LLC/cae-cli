@@ -6,6 +6,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[cfg_attr(feature = "contracts", derive(schemars::JsonSchema))]
 pub enum ContextType {
     Architecture,
     Readme,
@@ -27,6 +28,7 @@ impl std::fmt::Display for ContextType {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[cfg_attr(feature = "contracts", derive(schemars::JsonSchema))]
 pub struct ContextFile {
     pub context_type: ContextType,
     pub relative_path: String,
