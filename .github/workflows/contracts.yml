@@ -29,6 +29,12 @@ on:
       - '.mise.toml'
       - '.github/workflows/contracts.yml'
   workflow_dispatch:
+    inputs:
+      dispatch_downstream:
+        description: "Send repository_dispatch to AICareerAssetEngine after contract verification"
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -60,11 +66,12 @@ jobs:
           just verify-contracts
 
       - name: Notify AICareerAssetEngine on upstream merge
-        if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/dev')
+        if: (github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/dev')) || (github.event_name == 'workflow_dispatch' && inputs.dispatch_downstream == true)
         env:
           GH_TOKEN: ${{ secrets.CROSS_REPO_DISPATCH_TOKEN }}
           UPSTREAM_SHA: ${{ github.sha }}
           UPSTREAM_REF: ${{ github.ref_name }}
+          EVENT_TYPE: "cae-cli-contract-updated"
         run: |
           if [ -z "$GH_TOKEN" ]; then
             echo "::warning::CROSS_REPO_DISPATCH_TOKEN is not configured; skipping cross-repo dispatch."
@@ -73,7 +80,17 @@ jobs:
           gh api \
             --method POST \
             -H "Accept: application/vnd.github+json" \
+            -H "X-GitHub-Api-Version: 2022-11-28" \
             repos/JLG-Technology-LLC/AICareerAssetEngine/dispatches \
-            -f event_type="cae-cli-contract-updated" \
+            -f event_type="${EVENT_TYPE}" \
             -f "client_payload[sha]=${UPSTREAM_SHA}" \
             -f "client_payload[ref]=${UPSTREAM_REF}"
+          {
+            echo "### Cross-Repo Contract Dispatch Sent"
+            echo ""
+            echo "| Field | Value |"
+            echo "| :--- | :--- |"
+            echo "| \`event_type\` | \`${EVENT_TYPE}\` |"
+            echo "| \`UPSTREAM_SHA\` | \`${UPSTREAM_SHA}\` |"
+            echo "| \`UPSTREAM_REF\` | \`${UPSTREAM_REF}\` |"
+          } >> "$GITHUB_STEP_SUMMARY"
