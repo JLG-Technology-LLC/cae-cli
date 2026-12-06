@@ -7,8 +7,7 @@ on:
       - main
 
 permissions:
-  contents: write
-  pull-requests: write
+  contents: read
 
 jobs:
   post-release:
@@ -19,6 +18,11 @@ jobs:
       (startsWith(github.head_ref, 'release/') || startsWith(github.head_ref, 'hotfix/'))
     runs-on: ubuntu-26.04
     timeout-minutes: 15
+    permissions:
+      contents: write
+      pull-requests: write
+    outputs:
+      tag: ${{ steps.release.outputs.tag }}
     steps:
       - name: Checkout main
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -27,6 +31,7 @@ jobs:
           fetch-depth: 0
 
       - name: Create Tag, Public GitHub Release & Back-Merge PR
+        id: release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
@@ -55,3 +60,18 @@ jobs:
           else
             echo "An open main -> dev back-merge PR already exists; skipping."
           fi
+
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+
+  release-artifacts:
+    name: Build, Scan, Attest & Attach Release Artifacts
+    needs: [post-release]
+    if: needs.post-release.outputs.tag != ''
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    uses: ./.github/workflows/release.yml
+    with:
+      tag: ${{ needs.post-release.outputs.tag }}
+      dry_run: false

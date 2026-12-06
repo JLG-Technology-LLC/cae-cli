@@ -1,0 +1,393 @@
+name: "Release (Contract-Gated Cross-Platform Binaries, SBOM & Attestations)"
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_call:
+    inputs:
+      tag:
+        description: "SemVer release tag (e.g., v0.2.0)"
+        required: true
+        type: string
+      dry_run:
+        description: "When true, build, scan, and attest without creating or updating a GitHub Release"
+        required: false
+        type: boolean
+        default: false
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Optional SemVer tag override (defaults to v<Cargo.toml version>)"
+        required: false
+        type: string
+      dry_run:
+        description: "When true, build, scan, and attest without creating or updating a GitHub Release"
+        required: false
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  verify-contracts:
+    name: Verify Boundary 1 Contracts & Release Tag
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    outputs:
+      tag: ${{ steps.resolve-tag.outputs.tag }}
+      dry_run: ${{ steps.resolve-tag.outputs.dry_run }}
+    steps:
+      - name: Checkout Source Code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ (github.event_name == 'workflow_call' && !inputs.dry_run) && format('refs/tags/{0}', inputs.tag) || '' }}
+
+      - name: Set up Pinned Toolchains (mise)
+        uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92  # v5.5.0
+
+      - name: Cache Cargo Registry & Build Artifacts
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0  # v2.9.3
+
+      - name: Export Contracts, Check Drift & Verify Vectors
+        run: |
+          just export-contracts
+          just check-drift
+          just verify-contracts
+
+      - name: Resolve & Validate SemVer Release Tag
+        id: resolve-tag
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          REF_NAME: ${{ github.ref_name }}
+          CALL_TAG: ${{ inputs.tag }}
+          CALL_DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          CARGO_VERSION=$(python3 -c "import tomllib; print(tomllib.load(open('Cargo.toml', 'rb'))['package']['version'])")
+
+          if [ "$EVENT_NAME" = "push" ]; then
+            TAG="$REF_NAME"
+            DRY_RUN="false"
+          elif [ "$EVENT_NAME" = "workflow_call" ]; then
+            TAG="$CALL_TAG"
+            DRY_RUN="${CALL_DRY_RUN:-false}"
+          else
+            DRY_RUN="${CALL_DRY_RUN:-true}"
+            if [ -n "$CALL_TAG" ]; then
+              TAG="$CALL_TAG"
+            else
+              TAG="v${CARGO_VERSION}"
+            fi
+          fi
+
+          if [[ "$TAG" != v* ]]; then
+            TAG="v${TAG}"
+          fi
+
+          SEMVER_RE='^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?$'
+          if [[ ! "$TAG" =~ $SEMVER_RE ]]; then
+            echo "::error::Invalid SemVer release tag '${TAG}'. Expected vX.Y.Z."
+            exit 1
+          fi
+
+          EXPECTED_TAG="v${CARGO_VERSION}"
+          if [ "$TAG" != "$EXPECTED_TAG" ]; then
+            if [ "$DRY_RUN" != "true" ]; then
+              echo "::error::Release tag '${TAG}' does not match Cargo.toml version '${EXPECTED_TAG}'."
+              exit 1
+            else
+              echo "::warning::Dry-run tag '${TAG}' differs from Cargo.toml version '${EXPECTED_TAG}'."
+            fi
+          fi
+
+          echo "Resolved TAG=${TAG}, DRY_RUN=${DRY_RUN}"
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "dry_run=${DRY_RUN}" >> "$GITHUB_OUTPUT"
+
+  build-binaries:
+    name: Build Release Binary (${{ matrix.target }})
+    needs: [verify-contracts]
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: x86_64-unknown-linux-gnu
+            os: ubuntu-24.04
+            archive: tar.gz
+            bin: cae
+          - target: aarch64-apple-darwin
+            os: macos-latest
+            archive: tar.gz
+            bin: cae
+          - target: x86_64-apple-darwin
+            os: macos-latest
+            archive: tar.gz
+            bin: cae
+          - target: x86_64-pc-windows-msvc
+            os: windows-latest
+            archive: zip
+            bin: cae.exe
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    steps:
+      - name: Checkout Source Code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ (github.event_name == 'workflow_call' && !inputs.dry_run) && format('refs/tags/{0}', inputs.tag) || '' }}
+
+      - name: Set up Pinned Toolchains (mise)
+        uses: jdx/mise-action@7e2b3c3d1450331892809a84e22e30e3f52c1e92  # v5.5.0
+
+      - name: Cache Cargo Registry & Build Artifacts
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0  # v2.9.3
+        with:
+          prefix-key: "release-${{ matrix.target }}"
+
+      - name: Add x86_64-apple-darwin Rust Target
+        if: matrix.target == 'x86_64-apple-darwin'
+        shell: bash
+        run: rustup target add x86_64-apple-darwin
+
+      - name: Build Locked Release Binary
+        shell: bash
+        env:
+          TARGET: ${{ matrix.target }}
+        run: cargo build --release --locked --target "$TARGET" --bin cae
+
+      - name: Smoke Check Compiled Binary
+        shell: bash
+        env:
+          TARGET: ${{ matrix.target }}
+          BIN_NAME: ${{ matrix.bin }}
+        run: |
+          BIN_PATH="target/${TARGET}/release/${BIN_NAME}"
+          test -f "$BIN_PATH"
+          if [ "$TARGET" = "x86_64-apple-darwin" ]; then
+            FILE_INFO=$(file "$BIN_PATH")
+            echo "$FILE_INFO"
+            echo "$FILE_INFO" | grep -q "Mach-O"
+            echo "$FILE_INFO" | grep -q "x86_64"
+          else
+            "$BIN_PATH" --version
+          fi
+
+      - name: Package Release Archive
+        shell: bash
+        env:
+          TAG: ${{ needs.verify-contracts.outputs.tag }}
+          TARGET: ${{ matrix.target }}
+          ARCHIVE_EXT: ${{ matrix.archive }}
+          BIN_NAME: ${{ matrix.bin }}
+        run: |
+          STAGE_DIR="stage/${TARGET}"
+          OUT_DIR="dist-part"
+          mkdir -p "$STAGE_DIR" "$OUT_DIR"
+
+          cp "target/${TARGET}/release/${BIN_NAME}" "${STAGE_DIR}/${BIN_NAME}"
+          if [ "$ARCHIVE_EXT" = "tar.gz" ]; then
+            chmod 755 "${STAGE_DIR}/${BIN_NAME}"
+          fi
+          if [ -f README.md ]; then
+            cp README.md "${STAGE_DIR}/README.md"
+          fi
+          if [ -f LICENSE ]; then
+            cp LICENSE "${STAGE_DIR}/LICENSE"
+          fi
+
+          ARCHIVE_NAME="cae-${TAG}-${TARGET}.${ARCHIVE_EXT}"
+          if [ "$ARCHIVE_EXT" = "tar.gz" ]; then
+            tar -C "$STAGE_DIR" -czf "${OUT_DIR}/${ARCHIVE_NAME}" .
+          else
+            PY_BIN=$(command -v python3 || command -v python)
+            "$PY_BIN" - "$STAGE_DIR" "${OUT_DIR}/${ARCHIVE_NAME}" <<'PYEOF'
+          import pathlib
+          import sys
+          import zipfile
+
+          stage_dir = pathlib.Path(sys.argv[1])
+          out_zip = pathlib.Path(sys.argv[2])
+          with zipfile.ZipFile(out_zip, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+              for path in sorted(stage_dir.iterdir()):
+                  if path.is_file():
+                      zf.write(path, arcname=path.name)
+          PYEOF
+          fi
+          ls -lh "${OUT_DIR}/${ARCHIVE_NAME}"
+
+      - name: Upload Platform Binary Archive
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: cae-binary-${{ matrix.target }}
+          path: dist-part/cae-*-${{ matrix.target }}.${{ matrix.archive }}
+          if-no-files-found: error
+          retention-days: 7
+
+  package-scan-attest:
+    name: Package Contracts, SBOM, Checksums, Trivy Gate & Attestations
+    needs: [verify-contracts, build-binaries]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - name: Checkout Source Code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ (github.event_name == 'workflow_call' && !inputs.dry_run) && format('refs/tags/{0}', inputs.tag) || '' }}
+
+      - name: Download Cross-Platform Binary Archives
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with:
+          pattern: cae-binary-*
+          path: dist
+          merge-multiple: true
+
+      - name: Package & Stage Boundary 1 Contracts
+        env:
+          TAG: ${{ needs.verify-contracts.outputs.tag }}
+        run: |
+          mkdir -p dist
+          tar -czf "dist/cae-${TAG}-contracts.tar.gz" \
+            contracts/wallet-profile.schema.json \
+            contracts/project-ledger.schema.json \
+            contracts/dir-output.schema.json \
+            contracts/crypto-test-vectors.json
+          cp \
+            contracts/wallet-profile.schema.json \
+            contracts/project-ledger.schema.json \
+            contracts/dir-output.schema.json \
+            contracts/crypto-test-vectors.json \
+            dist/
+          ls -la dist/
+
+      - name: Generate CycloneDX SBOM
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25  # v0.36.0
+        with:
+          version: "latest"
+          scan-type: "fs"
+          scan-ref: "."
+          format: "cyclonedx"
+          skip-dirs: "target"
+          output: "dist/cae-${{ needs.verify-contracts.outputs.tag }}-sbom.cdx.json"
+
+      - name: Validate CycloneDX SBOM Format
+        env:
+          TAG: ${{ needs.verify-contracts.outputs.tag }}
+        run: |
+          SBOM_FILE="dist/cae-${TAG}-sbom.cdx.json"
+          test -s "$SBOM_FILE"
+          jq -e '.bomFormat == "CycloneDX"' "$SBOM_FILE" >/dev/null
+
+      - name: Generate & Verify SHA-256 Checksums
+        run: |
+          (
+            cd dist
+            rm -f checksums.txt
+            LC_ALL=C find . -maxdepth 1 -type f -printf '%f\n' | sort | xargs sha256sum > checksums.txt
+            sha256sum --check checksums.txt
+          )
+          cat dist/checksums.txt
+
+      - name: Generate Trivy Release Scan JSON Report
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25  # v0.36.0
+        with:
+          scan-type: "fs"
+          scan-ref: "."
+          scanners: "vuln,secret,misconfig"
+          ignore-unfixed: true
+          severity: "CRITICAL,HIGH"
+          skip-dirs: "target"
+          format: "json"
+          output: "trivy-release-report.json"
+          exit-code: "0"
+          skip-setup-trivy: true
+
+      - name: Upload Trivy Release Report Artifact
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: trivy-release-report
+          path: trivy-release-report.json
+          retention-days: 30
+
+      - name: Run Blocking Trivy Security Gate (CRITICAL,HIGH)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25  # v0.36.0
+        with:
+          scan-type: "fs"
+          scan-ref: "."
+          scanners: "vuln,secret,misconfig"
+          ignore-unfixed: true
+          severity: "CRITICAL,HIGH"
+          skip-dirs: "target"
+          format: "table"
+          output: "trivy-release.txt"
+          exit-code: "1"
+          skip-setup-trivy: true
+
+      - name: Publish Trivy Release Output to Job Summary
+        if: always()
+        run: |
+          if [[ -s trivy-release.txt ]]; then
+            {
+              echo "### Trivy Release Security Gate (cae-cli)"
+              echo "<details><summary>Click to expand scan report</summary>"
+              echo ""
+              echo '```text'
+              cat trivy-release.txt
+              echo '```'
+              echo "</details>"
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Attest Build Provenance for Release Bundle
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8  # v4.2.2
+        with:
+          subject-path: "dist/*"
+
+      - name: Verify Provenance Attestations on Binary Archives
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ needs.verify-contracts.outputs.tag }}
+        run: |
+          for archive in \
+            "cae-${TAG}-x86_64-unknown-linux-gnu.tar.gz" \
+            "cae-${TAG}-aarch64-apple-darwin.tar.gz" \
+            "cae-${TAG}-x86_64-apple-darwin.tar.gz" \
+            "cae-${TAG}-x86_64-pc-windows-msvc.zip"; do
+            gh attestation verify "dist/${archive}" --repo "$GH_REPO"
+          done
+
+      - name: Upload Complete Release Bundle Artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: cae-release-bundle
+          path: dist/
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Create or Update GitHub Release
+        if: needs.verify-contracts.outputs.dry_run != 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ needs.verify-contracts.outputs.tag }}
+        run: |
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" dist/* --clobber
+          else
+            gh release create "$TAG" dist/* --title "$TAG" --generate-notes
+          fi
